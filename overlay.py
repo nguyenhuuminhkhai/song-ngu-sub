@@ -240,7 +240,7 @@ class Overlay(QWidget):
     PAD = 6
     GAP = 2
     EDGE = 6
-    MIN_FONT = 16
+    MIN_FONT = 8
 
     def __init__(self, cfg):
         super().__init__(None, Qt.WindowType.FramelessWindowHint
@@ -408,14 +408,14 @@ class Overlay(QWidget):
                 f = self.font(size)
                 self.blocks.append((self.wrap(text, QFontMetrics(f), inner), f, QColor(color)))
         if not self.blocks and status and not c["locked"]:
-            f = self.font(max(14, c["font_secondary"] * 0.6))
+            f = self.font(max(self.MIN_FONT, c["font_secondary"] * 0.6))
             self.blocks.append((self.wrap(status, QFontMetrics(f), inner), f, QColor(200, 200, 200)))
 
         h = 2 * self.PAD
         for lines, f, _ in self.blocks:
             h += QFontMetrics(f).lineSpacing() * len(lines) + self.GAP
         if not self.blocks:
-            h = 40
+            h = 24
         # giữ khung trong mép màn hình (được phép đè lên taskbar, không lọt ra ngoài)
         scr = (QApplication.screenAt(QPoint(int(c["x"] + c["width"] / 2), int(c["bottom"]) - 1))
                or QApplication.primaryScreen()).geometry()
