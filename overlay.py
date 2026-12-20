@@ -1,4 +1,4 @@
-"""Song Ngữ Sub: phụ đề song ngữ nổi trên màn hình.
+﻿"""Song Ngữ Sub: phụ đề song ngữ nổi trên màn hình.
 
 - Tiện ích Chrome (thư mục extension/) gửi videoId + thời gian phát về http://127.0.0.1:8765
 - App này tải phụ đề gốc của video (ngôn ngữ người nói) + bản tiếng Việt,
@@ -8,6 +8,7 @@ import bisect
 import ctypes
 import json
 import os
+import queue
 import sys
 import threading
 import time
@@ -15,7 +16,7 @@ import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer
+from PyQt6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer
 from PyQt6.QtGui import (QAction, QColor, QFont, QFontMetrics, QIcon, QPainter,
                          QPainterPath, QPen, QPixmap)
 from PyQt6.QtWidgets import (QApplication, QColorDialog, QMenu, QMessageBox,
@@ -176,6 +177,7 @@ class PlayerState:
 
 STATE = PlayerState()
 OVERLAY = None
+COMMANDS = queue.SimpleQueue()   # "show" / "hide" / "reset" từ tiện ích
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -191,8 +193,13 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         try:
             n = int(self.headers.get("Content-Length", 0))
-            STATE.update(json.loads(self.rfile.read(n)))
-        except (ValueError, TypeError):
+            data = json.loads(self.rfile.read(n))
+            if self.path.startswith("/cmd"):
+                # lệnh từ popup của tiện ích; xử lý ở luồng giao diện (Overlay.tick)
+                COMMANDS.put(data.get("action"))
+            else:
+                STATE.update(data)
+        except (ValueError, TypeError, AttributeError):
             pass
         self.send_response(204)
         self._cors()
@@ -214,6 +221,7 @@ class Handler(BaseHTTPRequestHandler):
                                     "has_vi": bool(e.get("secondary"))}
                               for vid, e in list(OVERLAY.tracks.items())}
             info["showing"] = OVERLAY.text
+            info["visible"] = OVERLAY.isVisible()
         body = json.dumps(info, ensure_ascii=False, indent=2).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -231,6 +239,7 @@ class Overlay(QWidget):
     PAD = 6
     GAP = 2
     EDGE = 6
+    MIN_FONT = 16
 
     def __init__(self, cfg):
         super().__init__(None, Qt.WindowType.FramelessWindowHint
@@ -317,7 +326,26 @@ class Overlay(QWidget):
                 msg = str(e)
             self.tracks[vid] = {"status": "error", "msg": msg}
 
+    def run_commands(self):
+        while not COMMANDS.empty():
+            action = COMMANDS.get_nowait()
+            if action == "show":
+                self.bring_back()
+            elif action == "hide":
+                self.hide()
+            elif action == "reset":
+                self.reset_position()
+                self.bring_back()
+
+    def bring_back(self):
+        """Hiện lại khung và ép nó lên trên cùng mọi cửa sổ (kể cả taskbar)."""
+        self.show()
+        self.relayout()          # kéo khung về trong màn hình nếu đang lệch ra ngoài
+        self.raise_()
+        self.keep_on_top()
+
     def tick(self):
+        self.run_commands()
         st = STATE.current()
         prim = sec = status = ""
         if st is None:
@@ -387,6 +415,12 @@ class Overlay(QWidget):
             h += QFontMetrics(f).lineSpacing() * len(lines) + self.GAP
         if not self.blocks:
             h = 40
+        # giữ khung luôn nằm trong vùng làm việc của màn hình (không chui xuống taskbar / ra ngoài)
+        scr = (QApplication.screenAt(QPoint(int(c["x"] + c["width"] / 2), int(c["bottom"]) - 1))
+               or QApplication.primaryScreen()).availableGeometry()
+        c["width"] = min(c["width"], scr.width())
+        c["x"] = min(max(c["x"], scr.left()), scr.left() + scr.width() - c["width"])
+        c["bottom"] = min(max(c["bottom"], scr.top() + h), scr.top() + scr.height())
         self.setGeometry(int(c["x"]), int(c["bottom"] - h), int(c["width"]), int(h))
         self.update()
 
@@ -460,8 +494,8 @@ class Overlay(QWidget):
             # kéo mép trên/dưới: đổi chiều cao bằng cách co giãn cỡ chữ theo tỉ lệ
             new_h = g.height() - d.y() if mode == "t" else g.height() + d.y()
             scale = max(0.2, new_h / max(1, g.height()))
-            c["font_primary"] = max(10, round(fp * scale))
-            c["font_secondary"] = max(10, round(fs * scale))
+            c["font_primary"] = max(self.MIN_FONT, round(fp * scale))
+            c["font_secondary"] = max(self.MIN_FONT, round(fs * scale))
             if mode == "b":     # giữ mép trên đứng yên
                 self.relayout()
                 c["bottom"] = g.y() + self.height()
@@ -477,12 +511,12 @@ class Overlay(QWidget):
         mods = e.modifiers()
         c = self.cfg
         if mods & Qt.KeyboardModifier.ControlModifier:
-            c["font_primary"] = max(10, c["font_primary"] + step)
+            c["font_primary"] = max(self.MIN_FONT, c["font_primary"] + step)
         elif mods & Qt.KeyboardModifier.ShiftModifier:
-            c["font_secondary"] = max(10, c["font_secondary"] + step)
+            c["font_secondary"] = max(self.MIN_FONT, c["font_secondary"] + step)
         else:
-            c["font_primary"] = max(10, c["font_primary"] + step)
-            c["font_secondary"] = max(10, c["font_secondary"] + step)
+            c["font_primary"] = max(self.MIN_FONT, c["font_primary"] + step)
+            c["font_secondary"] = max(self.MIN_FONT, c["font_secondary"] + step)
         self.relayout()
         save_config(c)
 
@@ -540,9 +574,9 @@ class Overlay(QWidget):
 
         fm = m.addMenu(f"Cỡ chữ (gốc {c['font_primary']} / Việt {c['font_secondary']})")
         act(fm, "Phụ đề gốc  +", lambda: self.set("font_primary", c["font_primary"] + 2))
-        act(fm, "Phụ đề gốc  −", lambda: self.set("font_primary", max(10, c["font_primary"] - 2)))
+        act(fm, "Phụ đề gốc  −", lambda: self.set("font_primary", max(self.MIN_FONT, c["font_primary"] - 2)))
         act(fm, "Tiếng Việt  +", lambda: self.set("font_secondary", c["font_secondary"] + 2))
-        act(fm, "Tiếng Việt  −", lambda: self.set("font_secondary", max(10, c["font_secondary"] - 2)))
+        act(fm, "Tiếng Việt  −", lambda: self.set("font_secondary", max(self.MIN_FONT, c["font_secondary"] - 2)))
 
         cm = m.addMenu("Màu chữ")
         act(cm, "Màu phụ đề gốc…", lambda: self.pick_color("color_primary"))
@@ -559,7 +593,7 @@ class Overlay(QWidget):
 
         m.addSeparator()
         act(m, "Tải lại phụ đề video này", self.reload_current)
-        act(m, "Đưa về giữa màn hình", self.reset_position)
+        act(m, "Đặt lại vị trí && cỡ chữ", self.reset_position)
         act(m, "Ẩn / hiện", self.toggle_visible)
         act(m, "Thoát", QApplication.quit)
         return m
@@ -569,6 +603,8 @@ class Overlay(QWidget):
         self.cfg["width"] = int(scr.width() * 0.6)
         self.cfg["x"] = scr.x() + (scr.width() - self.cfg["width"]) // 2
         self.cfg["bottom"] = scr.y() + scr.height() - 60
+        self.cfg["font_primary"] = DEFAULTS["font_primary"]
+        self.cfg["font_secondary"] = DEFAULTS["font_secondary"]
         save_config(self.cfg)
         self.relayout()
 

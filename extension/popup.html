@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<style>
+  body { width: 240px; margin: 0; padding: 12px; font: 13px "Segoe UI", system-ui, sans-serif;
+         background: #1b1f3b; color: #fff; }
+  header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  header img { width: 24px; height: 24px; }
+  header b { font-size: 15px; }
+  #status { font-size: 12px; margin-bottom: 10px; color: #b8c0e0; }
+  #status.ok::before { content: "● "; color: #4cd964; }
+  #status.off::before { content: "● "; color: #ff5f56; }
+  button { display: block; width: 100%; margin-top: 6px; padding: 8px; border: 0; border-radius: 6px;
+           font: inherit; cursor: pointer; color: #fff; background: #2f3a6b; }
+  button:hover { background: #3c4a85; }
+  button.primary { background: linear-gradient(90deg, #7b3ff2, #2f80ed); font-weight: 600; }
+  button:disabled { opacity: .45; cursor: default; }
+</style>
+</head>
+<body>
+  <header><img src="icons/icon48.png" alt=""><b>Song Ngữ Sub</b></header>
+  <div id="status">Đang kiểm tra app…</div>
+  <button id="show" class="primary">Hiện phụ đề (đưa lên trên cùng)</button>
+  <button id="hide">Ẩn phụ đề</button>
+  <button id="reset">Đặt lại vị trí &amp; cỡ chữ</button>
+  <script src="popup.js"></script>
+</body>
+</html>
