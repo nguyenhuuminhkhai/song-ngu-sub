@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Song Ngữ Sub",
   "short_name": "Song Ngữ Sub",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Phụ đề song ngữ (gốc + tiếng Việt) nổi trên màn hình, luôn hiện kể cả khi thu nhỏ trình duyệt. Cần app Song Ngữ Sub trên máy.",
   "icons": {
     "16": "icons/icon16.png",
@@ -10,8 +10,13 @@
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
   },
+  "permissions": [
+    "scripting"
+  ],
   "host_permissions": [
-    "http://127.0.0.1:8765/*"
+    "http://127.0.0.1:8765/*",
+    "https://www.youtube.com/*",
+    "https://m.youtube.com/*"
   ],
   "background": {
     "service_worker": "background.js"

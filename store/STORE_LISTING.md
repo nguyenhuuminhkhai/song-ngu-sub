@@ -47,6 +47,7 @@ Gửi mã video và thời điểm đang phát của video YouTube sang app ph�
 **Giải thích quyền:**
 - *Host permission `http://127.0.0.1:8765/*`*: gửi thời điểm phát video tới app phụ đề chạy trên chính máy người dùng. Không có máy chủ bên ngoài nào.
 - *Content script trên youtube.com*: đọc mã video, thời gian phát, trạng thái tạm dừng, tốc độ phát và trạng thái quảng cáo của trình phát video để đồng bộ phụ đề.
+- *Permission `scripting` + host permission youtube.com*: khi tiện ích được cài hoặc cập nhật, nạp lại script vào các tab YouTube đang mở để phụ đề tiếp tục chạy mà người dùng không phải tải lại trang.
 
 **Remote code:** No, I am not using remote code.
 

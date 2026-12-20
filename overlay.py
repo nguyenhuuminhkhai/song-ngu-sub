@@ -297,6 +297,7 @@ class Overlay(QWidget):
     EDGE = 6
     MIN_FONT = 8
     MIN_HEIGHT = 16
+    STALE_AFTER = 8          # giây không nhận được gì từ tab đang phát -> báo mất kết nối
 
     def __init__(self, cfg):
         super().__init__(None, Qt.WindowType.FramelessWindowHint
@@ -407,8 +408,13 @@ class Overlay(QWidget):
         self.run_commands()
         st = STATE.current()
         prim = sec = status = ""
+        stale = bool(st and not st.get("paused") and time.monotonic() - st["recv"] > self.STALE_AFTER)
         if st is None:
             status = "Đang chờ YouTube… (mở video trên Chrome đã cài tiện ích)"
+        elif stale:
+            # video đang phát mà tab im lặng: thường do tiện ích vừa được tải lại / tab bị treo
+            status = "Mất kết nối với tab YouTube, hãy tải lại trang (F5)"
+            st = None
         elif st.get("ad"):
             status = "Đang quảng cáo"
         else:
@@ -468,7 +474,7 @@ class Overlay(QWidget):
             if text:
                 f = self.font(size)
                 self.blocks.append((self.wrap(text, QFontMetrics(f), inner), f, QColor(color)))
-        if not self.blocks and status and not c["locked"]:
+        if not self.blocks and status:          # thông báo trạng thái hiện cả khi đã khoá
             f = self.font(max(self.MIN_FONT, c["font_secondary"] * 0.6))
             self.blocks.append((self.wrap(status, QFontMetrics(f), inner), f, QColor(200, 200, 200)))
 
@@ -477,9 +483,10 @@ class Overlay(QWidget):
         # chiều cao cố định: do người dùng kéo mép trên/dưới, mặc định vừa 1 dòng mỗi ngôn ngữ;
         # chỉ nới ra khi câu quá dài phải xuống dòng, để chữ không bị cắt
         h = max(self.fixed_height(), self.content_h + 2 * self.PAD)
-        # giữ khung trong mép màn hình (được phép đè lên taskbar, không lọt ra ngoài)
+        # giữ khung trong vùng làm việc: taskbar Windows 11 luôn nằm trên mọi cửa sổ app nên không đè lên được;
+        # nếu bật tự ẩn taskbar thì vùng làm việc là cả màn hình
         scr = (QApplication.screenAt(QPoint(int(c["x"] + c["width"] / 2), int(c["bottom"]) - 1))
-               or QApplication.primaryScreen()).geometry()
+               or QApplication.primaryScreen()).availableGeometry()
         c["width"] = min(c["width"], scr.width())
         c["x"] = min(max(c["x"], scr.left()), scr.left() + scr.width() - c["width"])
         c["bottom"] = min(max(c["bottom"], scr.top() + h), scr.top() + scr.height())
