@@ -30,7 +30,7 @@ Phụ đề luôn nằm trên cùng màn hình, kể cả khi thu nhỏ hoặc c
 | Shift + lăn | Chỉ dòng tiếng Việt |
 | Chuột phải | Menu: khoá vị trí, màu chữ, nền, đồng bộ, ẩn dòng... |
 
-**Khoá vị trí**: chuột sẽ click xuyên qua phụ đề. Muốn mở khoá thì chuột phải vào biểu tượng **Song Ngữ Sub** ở khay hệ thống.
+**Khoá vị trí**: chuột trái click xuyên qua phụ đề xuống cửa sổ bên dưới, chuột phải vào phụ đề vẫn mở menu (để mở khoá). Cũng có thể mở khoá từ icon ở khay hệ thống.
 
 Cài đặt được lưu vào `config.json`.
 

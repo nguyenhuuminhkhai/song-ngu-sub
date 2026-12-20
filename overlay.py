@@ -17,7 +17,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from PyQt6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer
-from PyQt6.QtGui import (QAction, QColor, QFont, QFontMetrics, QIcon, QPainter,
+from PyQt6.QtGui import (QAction, QColor, QCursor, QFont, QFontMetrics, QIcon, QPainter,
                          QPainterPath, QPen, QPixmap)
 from PyQt6.QtWidgets import (QApplication, QColorDialog, QHBoxLayout, QLabel, QMenu,
                              QMessageBox, QSystemTrayIcon, QToolButton, QWidget,
@@ -175,6 +175,60 @@ class PlayerState:
                 return None
             playing = [v for v in self.tabs.values() if not v.get("paused")]
             return dict(max(playing or self.tabs.values(), key=lambda v: v["recv"]))
+
+
+# ---------------------------------------------------------------- chuột phải khi đã khoá (Windows)
+
+class RightClickHook:
+    """Khi khung bị khoá (click xuyên qua), Windows không gửi chuột phải cho nó nữa.
+    Hook chuột cấp thấp này bắt riêng nút phải trong vùng khung để mở menu;
+    chuột trái và mọi thao tác khác vẫn đi xuyên xuống cửa sổ bên dưới."""
+    WH_MOUSE_LL, WM_RBUTTONDOWN, WM_RBUTTONUP = 14, 0x0204, 0x0205
+
+    def __init__(self, widget, on_right_click):
+        import ctypes.wintypes as wt
+        self.wt = wt
+        self.widget = widget
+        self.on_right_click = on_right_click
+        self.handle = None
+        self.u32 = ctypes.WinDLL("user32", use_last_error=True)
+        self.k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+        class MSLL(ctypes.Structure):
+            _fields_ = [("pt", wt.POINT), ("mouseData", wt.DWORD), ("flags", wt.DWORD),
+                        ("time", wt.DWORD), ("dwExtraInfo", ctypes.c_size_t)]
+        self.MSLL = MSLL
+        self.PROC = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, ctypes.c_int, wt.WPARAM, wt.LPARAM)
+        self.u32.SetWindowsHookExW.argtypes = [ctypes.c_int, self.PROC, wt.HINSTANCE, wt.DWORD]
+        self.u32.SetWindowsHookExW.restype = wt.HHOOK
+        self.u32.CallNextHookEx.argtypes = [wt.HHOOK, ctypes.c_int, wt.WPARAM, wt.LPARAM]
+        self.u32.CallNextHookEx.restype = ctypes.c_ssize_t
+        self.u32.UnhookWindowsHookEx.argtypes = [wt.HHOOK]
+        self.u32.GetWindowRect.argtypes = [wt.HWND, ctypes.POINTER(wt.RECT)]
+        self.k32.GetModuleHandleW.argtypes = [wt.LPCWSTR]
+        self.k32.GetModuleHandleW.restype = wt.HMODULE
+        self.proc = self.PROC(self._callback)   # giữ tham chiếu, kẻo bị thu hồi
+
+    def _callback(self, code, wparam, lparam):
+        if code == 0 and wparam in (self.WM_RBUTTONDOWN, self.WM_RBUTTONUP) and self.widget.isVisible():
+            pt = ctypes.cast(lparam, ctypes.POINTER(self.MSLL)).contents.pt
+            r = self.wt.RECT()
+            self.u32.GetWindowRect(int(self.widget.winId()), ctypes.byref(r))
+            if r.left <= pt.x < r.right and r.top <= pt.y < r.bottom:
+                if wparam == self.WM_RBUTTONDOWN:
+                    QTimer.singleShot(0, self.on_right_click)   # không mở menu ngay trong hook
+                return 1    # nuốt cú chuột phải để cửa sổ phía sau không mở menu của nó
+        return self.u32.CallNextHookEx(None, code, wparam, lparam)
+
+    def install(self):
+        if not self.handle:
+            self.handle = self.u32.SetWindowsHookExW(self.WH_MOUSE_LL, self.proc,
+                                                     self.k32.GetModuleHandleW(None), 0)
+
+    def uninstall(self):
+        if self.handle:
+            self.u32.UnhookWindowsHookEx(self.handle)
+            self.handle = None
 
 
 STATE = PlayerState()
@@ -568,6 +622,14 @@ class Overlay(QWidget):
         self.cfg["locked"] = locked
         self.setWindowFlag(Qt.WindowType.WindowTransparentForInput, locked)
         self.show()
+        if sys.platform == "win32":
+            if not getattr(self, "rclick_hook", None):
+                self.rclick_hook = RightClickHook(
+                    self, lambda: self.build_menu().exec(QCursor.pos()))
+            if locked:
+                self.rclick_hook.install()
+            else:
+                self.rclick_hook.uninstall()
         if save:
             save_config(self.cfg)
         self.relayout()
@@ -599,7 +661,7 @@ class Overlay(QWidget):
             menu.addAction(a)
             return a
 
-        act(m, "Khoá vị trí (click xuyên qua)", lambda v: self.apply_lock(v), c["locked"])
+        act(m, "Khoá vị trí (chuột trái xuyên qua, chuột phải mở menu)", lambda v: self.apply_lock(v), c["locked"])
         act(m, "Hiện phụ đề gốc", lambda v: self.set("show_primary", v), c["show_primary"])
         act(m, "Hiện phụ đề tiếng Việt", lambda v: self.set("show_secondary", v), c["show_secondary"])
         m.addSeparator()
