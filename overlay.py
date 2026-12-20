@@ -37,7 +37,8 @@ else:
 PORT = 8765
 
 DEFAULTS = {
-    "x": None, "bottom": None, "width": None,   # None = tự đặt giữa đáy màn hình
+    "x": None, "bottom": None, "width": None,
+    "height": None,             # None = vừa 1 dòng mỗi ngôn ngữ; kéo mép trên/dưới để đặt   # None = tự đặt giữa đáy màn hình
     "font_family": "Segoe UI",
     "font_primary": 30,
     "font_secondary": 26,
@@ -241,6 +242,7 @@ class Overlay(QWidget):
     GAP = 2
     EDGE = 6
     MIN_FONT = 8
+    MIN_HEIGHT = 16
 
     def __init__(self, cfg):
         super().__init__(None, Qt.WindowType.FramelessWindowHint
@@ -262,6 +264,8 @@ class Overlay(QWidget):
         self.tracks = {}            # videoId -> dict(status, primary, secondary, lang, msg)
         self.text = ("", "", "")    # (gốc, việt, trạng thái)
         self.blocks = []
+        self.content_h = 0
+        self.in_video = False
         self.drag = None
 
         self.apply_lock(cfg["locked"], save=False)
@@ -371,9 +375,12 @@ class Overlay(QWidget):
                     sec = e["secondary"].at(t)
                 if e["msg"] and not sec:
                     status = e["msg"]
+        # in_video: video đang có phụ đề -> giữ nguyên khung (nền) cả trong các khoảng lặng
+        in_video = bool(st and not st.get("ad") and self.tracks.get(st["videoId"], {}).get("status") == "ready")
         new = (prim, sec, status)
-        if new != self.text:
+        if new != self.text or in_video != self.in_video:
             self.text = new
+            self.in_video = in_video
             self.relayout()
 
     # ----- bố cục & vẽ
@@ -411,11 +418,11 @@ class Overlay(QWidget):
             f = self.font(max(self.MIN_FONT, c["font_secondary"] * 0.6))
             self.blocks.append((self.wrap(status, QFontMetrics(f), inner), f, QColor(200, 200, 200)))
 
-        h = 2 * self.PAD
-        for lines, f, _ in self.blocks:
-            h += QFontMetrics(f).lineSpacing() * len(lines) + self.GAP
-        if not self.blocks:
-            h = 24
+        self.content_h = sum(QFontMetrics(f).lineSpacing() * len(lines) + self.GAP
+                             for lines, f, _ in self.blocks)
+        # chiều cao cố định: do người dùng kéo mép trên/dưới, mặc định vừa 1 dòng mỗi ngôn ngữ;
+        # chỉ nới ra khi câu quá dài phải xuống dòng, để chữ không bị cắt
+        h = max(self.fixed_height(), self.content_h + 2 * self.PAD)
         # giữ khung trong mép màn hình (được phép đè lên taskbar, không lọt ra ngoài)
         scr = (QApplication.screenAt(QPoint(int(c["x"] + c["width"] / 2), int(c["bottom"]) - 1))
                or QApplication.primaryScreen()).geometry()
@@ -425,21 +432,38 @@ class Overlay(QWidget):
         self.setGeometry(int(c["x"]), int(c["bottom"] - h), int(c["width"]), int(h))
         self.update()
 
+    def fixed_height(self):
+        if self.cfg.get("height"):
+            return int(self.cfg["height"])
+        c = self.cfg
+        h = 2 * self.PAD
+        if c["show_primary"]:
+            h += QFontMetrics(self.font(c["font_primary"])).lineSpacing() + self.GAP
+        if c["show_secondary"]:
+            h += QFontMetrics(self.font(c["font_secondary"])).lineSpacing() + self.GAP
+        return max(h, self.MIN_HEIGHT)
+
     def paintEvent(self, _):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
         has_text = bool(self.text[0] or self.text[1])
-        if has_text and self.cfg["bg_opacity"] > 0:
+        locked = self.cfg["locked"]
+        if (has_text or self.in_video) and self.cfg["bg_opacity"] > 0:
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(0, 0, 0, self.cfg["bg_opacity"]))
             p.drawRoundedRect(r, 10, 10)
-        if not self.cfg["locked"] and (not has_text or self.underMouse()):
-            p.setBrush(QColor(0, 0, 0, 40) if not has_text else Qt.BrushStyle.NoBrush)
+        elif not locked and not self.in_video:
+            # chưa có video: khung mờ để còn thấy mà kéo
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(0, 0, 0, 40))
+            p.drawRoundedRect(r, 10, 10)
+        if not locked and (self.underMouse() or self.drag):
+            p.setBrush(Qt.BrushStyle.NoBrush)
             p.setPen(QPen(QColor(255, 255, 255, 110), 1, Qt.PenStyle.DashLine))
             p.drawRoundedRect(r, 10, 10)
 
-        y = self.PAD
+        y = (self.height() - self.content_h) / 2   # chữ nằm giữa khung theo chiều dọc
         for lines, f, color in self.blocks:
             fm = QFontMetrics(f)
             outline = QPen(QColor(0, 0, 0, 230), max(3.0, f.pixelSize() / 7))
@@ -492,20 +516,27 @@ class Overlay(QWidget):
             w = max(200, g.width() - d.x())
             c["x"], c["width"] = g.x() + g.width() - w, w
         else:
-            # kéo mép trên/dưới: đổi chiều cao bằng cách co giãn cỡ chữ theo tỉ lệ
+            # kéo mép trên/dưới: đặt chiều cao cố định cho khung (cỡ chữ giữ nguyên)
             new_h = g.height() - d.y() if mode == "t" else g.height() + d.y()
-            scale = max(0.2, new_h / max(1, g.height()))
-            c["font_primary"] = max(self.MIN_FONT, round(fp * scale))
-            c["font_secondary"] = max(self.MIN_FONT, round(fs * scale))
+            c["height"] = max(self.MIN_HEIGHT, new_h)
+            # thấp hơn chiều cao chữ cần -> thu nhỏ chữ cho vừa; cao hơn -> trả chữ về cỡ lúc bắt đầu kéo
+            c["font_primary"], c["font_secondary"] = fp, fs
+            saved, c["height"] = c["height"], None
+            natural = self.fixed_height()
+            c["height"] = saved
+            if saved < natural:
+                k = max(0.05, (saved - 2 * self.PAD) / max(1, natural - 2 * self.PAD))
+                c["font_primary"] = max(self.MIN_FONT, int(fp * k))
+                c["font_secondary"] = max(self.MIN_FONT, int(fs * k))
             if mode == "b":     # giữ mép trên đứng yên
-                self.relayout()
-                c["bottom"] = g.y() + self.height()
+                c["bottom"] = g.y() + c["height"]
         self.relayout()
 
     def mouseReleaseEvent(self, _):
         if self.drag:
             self.drag = None
             save_config(self.cfg)
+            self.update()
 
     def wheelEvent(self, e):
         step = 2 if e.angleDelta().y() > 0 else -2
@@ -638,6 +669,7 @@ class Overlay(QWidget):
         self.cfg["bottom"] = scr.y() + scr.height() - 60
         self.cfg["font_primary"] = DEFAULTS["font_primary"]
         self.cfg["font_secondary"] = DEFAULTS["font_secondary"]
+        self.cfg["height"] = None
         save_config(self.cfg)
         self.relayout()
 
