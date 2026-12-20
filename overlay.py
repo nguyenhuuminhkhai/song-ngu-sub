@@ -19,8 +19,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from PyQt6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer
 from PyQt6.QtGui import (QAction, QColor, QFont, QFontMetrics, QIcon, QPainter,
                          QPainterPath, QPen, QPixmap)
-from PyQt6.QtWidgets import (QApplication, QColorDialog, QMenu, QMessageBox,
-                             QSystemTrayIcon, QWidget)
+from PyQt6.QtWidgets import (QApplication, QColorDialog, QHBoxLayout, QLabel, QMenu,
+                             QMessageBox, QSystemTrayIcon, QToolButton, QWidget,
+                             QWidgetAction)
 from youtube_transcript_api import YouTubeTranscriptApi
 
 if getattr(sys, "frozen", False):
@@ -572,11 +573,9 @@ class Overlay(QWidget):
         act(m, "Hiện phụ đề tiếng Việt", lambda v: self.set("show_secondary", v), c["show_secondary"])
         m.addSeparator()
 
-        fm = m.addMenu(f"Cỡ chữ (gốc {c['font_primary']} / Việt {c['font_secondary']})")
-        act(fm, "Phụ đề gốc  +", lambda: self.set("font_primary", c["font_primary"] + 2))
-        act(fm, "Phụ đề gốc  −", lambda: self.set("font_primary", max(self.MIN_FONT, c["font_primary"] - 2)))
-        act(fm, "Tiếng Việt  +", lambda: self.set("font_secondary", c["font_secondary"] + 2))
-        act(fm, "Tiếng Việt  −", lambda: self.set("font_secondary", max(self.MIN_FONT, c["font_secondary"] - 2)))
+        fm = m.addMenu("Cỡ chữ")
+        self.stepper(fm, "Phụ đề gốc", "font_primary", 2, str)
+        self.stepper(fm, "Tiếng Việt", "font_secondary", 2, str)
 
         cm = m.addMenu("Màu chữ")
         act(cm, "Màu phụ đề gốc…", lambda: self.pick_color("color_primary"))
@@ -586,9 +585,8 @@ class Overlay(QWidget):
         for label, val in (("Trong suốt", 0), ("Mờ", 110), ("Đậm", 190)):
             act(bm, label, lambda _, v=val: self.set("bg_opacity", v), c["bg_opacity"] == val)
 
-        om = m.addMenu(f"Đồng bộ (lệch {c['offset']:+.1f}s)")
-        act(om, "Phụ đề hiện sớm hơn 0.5s", lambda: self.set("offset", round(c["offset"] + 0.5, 1)))
-        act(om, "Phụ đề hiện trễ hơn 0.5s", lambda: self.set("offset", round(c["offset"] - 0.5, 1)))
+        om = m.addMenu("Đồng bộ")
+        self.stepper(om, "Lệch (+ = sớm hơn)", "offset", 0.5, lambda v: f"{v:+.1f}s")
         act(om, "Đặt lại 0", lambda: self.set("offset", 0.0))
 
         m.addSeparator()
@@ -597,6 +595,41 @@ class Overlay(QWidget):
         act(m, "Ẩn / hiện", self.toggle_visible)
         act(m, "Thoát", QApplication.quit)
         return m
+
+    def stepper(self, menu, label, key, step, fmt):
+        """Một dòng  "nhãn  [−] giá trị [+]"  trong menu: bấm nút không làm đóng menu,
+        giữ chuột trên nút thì tự lặp."""
+        row = QWidget()
+        lay = QHBoxLayout(row)
+        lay.setContentsMargins(14, 3, 10, 3)
+        lay.setSpacing(6)
+        value = QLabel(fmt(self.cfg[key]))
+        value.setMinimumWidth(44)
+        value.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        def change(delta):
+            v = round(self.cfg[key] + delta, 1)
+            if key.startswith("font_"):
+                v = max(self.MIN_FONT, int(v))
+            self.set(key, v)
+            value.setText(fmt(self.cfg[key]))
+
+        lay.addWidget(QLabel(label))
+        lay.addStretch(1)
+        for text, delta in (("−", -step), (None, 0), ("+", step)):
+            if text is None:
+                lay.addWidget(value)
+                continue
+            b = QToolButton(text=text)
+            b.setFixedSize(26, 24)
+            b.setAutoRepeat(True)
+            b.setAutoRepeatDelay(400)
+            b.setAutoRepeatInterval(80)
+            b.clicked.connect(lambda _=False, d=delta: change(d))
+            lay.addWidget(b)
+        wa = QWidgetAction(menu)
+        wa.setDefaultWidget(row)
+        menu.addAction(wa)
 
     def reset_position(self):
         scr = QApplication.primaryScreen().availableGeometry()
