@@ -269,7 +269,7 @@ class Overlay(QWidget):
         self.timer = QTimer(self, timeout=self.tick)
         self.timer.start(50)
         self.top_timer = QTimer(self, timeout=self.keep_on_top)
-        self.top_timer.start(2000)
+        self.top_timer.start(1000)
 
     # ----- dữ liệu
     def load(self, vid, force=False):
@@ -415,9 +415,9 @@ class Overlay(QWidget):
             h += QFontMetrics(f).lineSpacing() * len(lines) + self.GAP
         if not self.blocks:
             h = 40
-        # giữ khung luôn nằm trong vùng làm việc của màn hình (không chui xuống taskbar / ra ngoài)
+        # giữ khung trong mép màn hình (được phép đè lên taskbar, không lọt ra ngoài)
         scr = (QApplication.screenAt(QPoint(int(c["x"] + c["width"] / 2), int(c["bottom"]) - 1))
-               or QApplication.primaryScreen()).availableGeometry()
+               or QApplication.primaryScreen()).geometry()
         c["width"] = min(c["width"], scr.width())
         c["x"] = min(max(c["x"], scr.left()), scr.left() + scr.width() - c["width"])
         c["bottom"] = min(max(c["bottom"], scr.top() + h), scr.top() + scr.height())
