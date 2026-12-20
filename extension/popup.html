@@ -16,11 +16,16 @@
   button:hover { background: #3c4a85; }
   button.primary { background: linear-gradient(90deg, #7b3ff2, #2f80ed); font-weight: 600; }
   button:disabled { opacity: .45; cursor: default; }
+  button[hidden], div[hidden] { display: none; }
+  #hint { font-size: 12px; margin-top: 8px; color: #ffd84d; line-height: 1.4; }
+  #hint a { color: #8ab4ff; }
 </style>
 </head>
 <body>
   <header><img src="icons/icon48.png" alt=""><b>Song Ngữ Sub</b></header>
   <div id="status">Đang kiểm tra app…</div>
+  <button id="launch" class="primary" hidden>Mở app Song Ngữ Sub</button>
+  <div id="hint" hidden></div>
   <button id="show" class="primary">Hiện phụ đề (đưa lên trên cùng)</button>
   <button id="hide">Ẩn phụ đề</button>
   <button id="reset">Đặt lại vị trí &amp; cỡ chữ</button>

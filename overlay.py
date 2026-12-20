@@ -9,6 +9,7 @@ import ctypes
 import json
 import os
 import queue
+import socket
 import sys
 import threading
 import time
@@ -24,13 +25,14 @@ from PyQt6.QtWidgets import (QApplication, QColorDialog, QHBoxLayout, QLabel, QM
                              QWidgetAction)
 from youtube_transcript_api import YouTubeTranscriptApi
 
+import mac_support
+import native_host
+
 if getattr(sys, "frozen", False):
-    # bản .exe (PyInstaller): tài nguyên nằm trong thư mục giải nén tạm,
-    # cài đặt lưu ở %APPDATA%\SongNguSub để không bị mất khi tắt app
+    # bản đóng gói (PyInstaller): tài nguyên nằm trong thư mục của gói, cài đặt lưu ở
+    # %APPDATA%\SongNguSub (Windows) hoặc ~/Library/Application Support/SongNguSub (macOS)
     HERE = getattr(sys, "_MEIPASS", os.path.dirname(sys.executable))
-    _cfg_dir = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "SongNguSub")
-    os.makedirs(_cfg_dir, exist_ok=True)
-    CONFIG_PATH = os.path.join(_cfg_dir, "config.json")
+    CONFIG_PATH = os.path.join(native_host.data_dir(), "config.json")
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
     CONFIG_PATH = os.path.join(HERE, "config.json")
@@ -38,8 +40,8 @@ PORT = 8765
 
 DEFAULTS = {
     "x": None, "bottom": None, "width": None,
-    "height": None,             # None = vừa 1 dòng mỗi ngôn ngữ; kéo mép trên/dưới để đặt   # None = tự đặt giữa đáy màn hình
-    "font_family": "Segoe UI",
+    "height": None,             # None = vừa 1 dòng mỗi ngôn ngữ; kéo mép trên/dưới để đặt
+    "font_family": "Helvetica Neue" if sys.platform == "darwin" else "Segoe UI",
     "font_primary": 30,
     "font_secondary": 26,
     "color_primary": "#FFFFFF",
@@ -236,6 +238,18 @@ OVERLAY = None
 COMMANDS = queue.SimpleQueue()   # "show" / "hide" / "reset" từ tiện ích
 
 
+class Server(ThreadingHTTPServer):
+    """Giữ cổng riêng cho 1 bản app: bản thứ hai mở lên sẽ không chiếm được cổng.
+    (Mặc định Python bật SO_REUSEADDR, trên Windows nghĩa là 2 tiến trình dùng chung được 1 cổng.)"""
+    allow_reuse_address = False
+    daemon_threads = True
+
+    def server_bind(self):
+        if sys.platform == "win32":
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
 class Handler(BaseHTTPRequestHandler):
     def _cors(self):
         self.send_header("Access-Control-Allow-Origin", "*")
@@ -306,6 +320,8 @@ class Overlay(QWidget):
         self.cfg = cfg
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        if mac_support.IS_MAC:  # cửa sổ Tool trên macOS mặc định tự ẩn khi app mất focus
+            self.setAttribute(Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow)
         self.setMouseTracking(True)
 
         scr = QApplication.primaryScreen().availableGeometry()
@@ -398,8 +414,9 @@ class Overlay(QWidget):
                 self.bring_back()
 
     def bring_back(self):
-        """Hiện lại khung và ép nó lên trên cùng mọi cửa sổ (kể cả taskbar)."""
+        """Hiện lại khung và ép nó lên trên cùng mọi cửa sổ."""
         self.show()
+        mac_support.float_everywhere(self)
         self.relayout()          # kéo khung về trong màn hình nếu đang lệch ra ngoài
         self.raise_()
         self.keep_on_top()
@@ -629,6 +646,7 @@ class Overlay(QWidget):
         self.cfg["locked"] = locked
         self.setWindowFlag(Qt.WindowType.WindowTransparentForInput, locked)
         self.show()
+        mac_support.float_everywhere(self)
         if sys.platform == "win32":
             if not getattr(self, "rclick_hook", None):
                 self.rclick_hook = RightClickHook(
@@ -668,7 +686,9 @@ class Overlay(QWidget):
             menu.addAction(a)
             return a
 
-        act(m, "Khoá vị trí (chuột trái xuyên qua, chuột phải mở menu)", lambda v: self.apply_lock(v), c["locked"])
+        lock_label = ("Khoá vị trí (click xuyên qua; mở khoá từ icon trên thanh menu)" if mac_support.IS_MAC
+                      else "Khoá vị trí (chuột trái xuyên qua, chuột phải mở menu)")
+        act(m, lock_label, lambda v: self.apply_lock(v), c["locked"])
         act(m, "Hiện phụ đề gốc", lambda v: self.set("show_primary", v), c["show_primary"])
         act(m, "Hiện phụ đề tiếng Việt", lambda v: self.set("show_secondary", v), c["show_secondary"])
         m.addSeparator()
@@ -761,20 +781,44 @@ def app_icon():
     return QIcon(os.path.join(HERE, "icons", "app.png"))
 
 
+def show_running_instance():
+    """App đã chạy rồi (cổng bận): bảo bản đang chạy hiện khung lên. Trả về False nếu cổng bị app khác chiếm."""
+    try:
+        req = urllib.request.Request(f"http://127.0.0.1:{PORT}/cmd", data=b'{"action": "show"}',
+                                     headers={"Content-Type": "application/json"})
+        urllib.request.urlopen(req, timeout=2).close()
+        return True
+    except OSError:
+        return False
+
+
 def main():
+    script = os.path.abspath(__file__)
+    if native_host.is_host_invocation(sys.argv):
+        # trình duyệt gọi qua Native Messaging: chỉ bật app (nếu chưa chạy) rồi thoát
+        native_host.run_host(script)
+        return
+
     if sys.platform == "win32":   # để Windows hiện đúng icon/tên thay vì icon Python
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SongNguSub.Overlay")
+
+    try:
+        server = Server(("127.0.0.1", PORT), Handler)
+    except OSError:
+        if show_running_instance():
+            return               # bấm mở app lần nữa -> chỉ đưa khung phụ đề lên
+        server = None
+
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
     app.setWindowIcon(app_icon())
     app.setQuitOnLastWindowClosed(False)
-
-    try:
-        server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
-    except OSError:
-        QMessageBox.warning(None, APP_NAME, f"Cổng {PORT} đang bận — có thể app đã chạy rồi.")
+    if server is None:
+        QMessageBox.warning(None, APP_NAME, f"Cổng {PORT} đang bị một chương trình khác dùng.")
         return
     threading.Thread(target=server.serve_forever, daemon=True).start()
+    native_host.register(script)     # để tiện ích tự bật app ở những lần sau
+    mac_support.hide_dock_icon()
 
     global OVERLAY
     overlay = OVERLAY = Overlay(load_config())

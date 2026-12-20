@@ -1,0 +1,62 @@
+# Mỗi khi publish một Release trên GitHub: build app cho Windows + macOS và tiện ích,
+# rồi đính kèm vào chính Release đó.
+# Chạy tay (tab Actions -> Build release assets -> Run workflow) để build lại cho một tag có sẵn.
+name: Build release assets
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag của Release cần đính kèm file (vd. v1.3.0)"
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build SongNguSub.exe
+        shell: cmd
+        run: tools\build_exe.bat
+      - name: Build extension zips
+        run: python tools/build_store.py
+      - name: Upload to release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(python -c "import json;print(json.load(open('extension/manifest.json',encoding='utf-8'))['version'])")
+          gh release upload "$TAG" dist/SongNguSub.exe "store/song-ngu-sub-$VERSION.zip" --clobber
+
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]   # Apple Silicon (arm64) và Intel (x86_64)
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build SongNguSub.app + dmg
+        run: bash tools/build_mac.sh
+      - name: Upload to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" dist/SongNguSub-mac-*.dmg --clobber

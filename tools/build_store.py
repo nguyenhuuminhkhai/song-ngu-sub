@@ -2,7 +2,8 @@
 
 Chạy:  python tools/build_store.py
 Tạo trong store/:
-  song-ngu-sub-<version>.zip   (file nộp lên dashboard)
+  song-ngu-sub-<version>.zip         (cho GitHub Releases / Load unpacked: giữ "key" để ID cố định)
+  song-ngu-sub-<version>-store.zip   (file nộp Chrome Web Store: bỏ "key", Store tự cấp ID)
   screenshot-1280x800.png     (ảnh chụp minh hoạ)
   promo-440x280.png           (ảnh quảng bá nhỏ)
 """
@@ -25,16 +26,23 @@ from make_icons import draw_icon  # noqa: E402
 OUT = os.path.join(ROOT, "store")
 
 
-def build_zip():
+def build_zip(for_store):
     ext = os.path.join(ROOT, "extension")
     with open(os.path.join(ext, "manifest.json"), encoding="utf-8") as f:
-        version = json.load(f)["version"]
-    path = os.path.join(OUT, f"song-ngu-sub-{version}.zip")
+        manifest = json.load(f)
+    suffix = "-store" if for_store else ""
+    path = os.path.join(OUT, f"song-ngu-sub-{manifest['version']}{suffix}.zip")
+    if for_store:
+        manifest.pop("key", None)     # Chrome Web Store không nhận trường "key"
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
         for dirpath, _, files in os.walk(ext):
             for name in files:
                 full = os.path.join(dirpath, name)
-                z.write(full, os.path.relpath(full, ext).replace(os.sep, "/"))
+                rel = os.path.relpath(full, ext).replace(os.sep, "/")
+                if rel == "manifest.json":
+                    z.writestr(rel, json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
+                else:
+                    z.write(full, rel)
     return path
 
 
@@ -108,7 +116,8 @@ def promo():
 def main():
     os.makedirs(OUT, exist_ok=True)
     app = QApplication(sys.argv)  # noqa: F841 - phải giữ tham chiếu
-    print(build_zip())
+    print(build_zip(for_store=False))
+    print(build_zip(for_store=True))
     screenshot()
     promo()
     print("ok")
