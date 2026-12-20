@@ -1,0 +1,14 @@
+# Python
+__pycache__/
+*.pyc
+
+# PyInstaller (file .exe đưa lên GitHub Releases, không commit)
+build/
+dist/
+*.spec
+
+# cài đặt cá nhân
+config.json
+
+# file zip nộp Store (tạo lại bằng tools/build_store.py)
+store/*.zip

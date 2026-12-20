@@ -1,0 +1,2 @@
+PyQt6>=6.6
+youtube-transcript-api>=1.2
