@@ -26,7 +26,7 @@ Tuỳ chỉnh:
 • Khoá vị trí để chuột click xuyên qua
 
 QUAN TRỌNG: tiện ích này chỉ gửi thời điểm đang phát của video sang app "Song Ngữ Sub" chạy trên máy bạn (Windows). Bạn cần tải và chạy app trước:
-<LINK TẢI APP>
+https://github.com/nguyenhuuminhkhai/song-ngu-sub/releases/latest
 
 Quyền riêng tư: tiện ích không thu thập, không lưu và không gửi dữ liệu của bạn đi đâu ngoài máy của chính bạn (địa chỉ 127.0.0.1).
 ```
